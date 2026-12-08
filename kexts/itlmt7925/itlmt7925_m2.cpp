@@ -494,6 +494,17 @@ void itlmt7925::rxDataPoll()
         rxParseFrame(p, len);
         ringRelease(rxData, bi);
     }
+    // Scans and firmware command waits poll this ring without running the link loop.
+    // Expire receive gaps here too, so a missing frame cannot hold traffic until the scan ends.
+    if (m3linkUp) {
+        uint32_t now = nowMs();
+        if (amsduAsm.active && now - amsduAsm.t >= 4) amsduFlush();
+        if (now - lastReorderMs >= 10) {
+            lastReorderMs = now;
+            for (auto &session : rxBa)
+                if (session.r.active) itl_reorder_tick(&session.r, now, reoMs, baDeliverCb, this);
+        }
+    }
     ethFlush();
 }
 

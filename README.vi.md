@@ -56,7 +56,7 @@ Tải lên chậm hơn tải xuống. A-MSDU nhận được cố ý tắt. Chi 
    `itlmt7925.kext` và `itlmt7925Native.kext`.
 2. Chép cả hai vào `EFI/OC/Kexts`, thêm vào `Kernel → Add` theo thứ tự **`itlmt7925.kext` trước, `itlmt7925Native.kext` sau**.
    Gỡ các kext Wi-Fi khác đang dùng cho card này.
-3. Thêm boot-args `itlmt_native=1 itlmt_native_if=1 itlmt_native_dp=1 itlmt_fast=6`.
+3. Thêm boot-args `itlmt_native=1 itlmt_native_if=1 itlmt_native_dp=1 itlmt_fast=6 itlmt_m1=0`.
 4. Khởi động lại, rồi kết nối mạng từ menu Wi-Fi.
 5. Bluetooth (tuỳ chọn): thêm `MtkBtFw.kext`, `BlueToolFixup.kext` và `BtLeDlFix.kext`, xem [GUIDE §13](docs/GUIDE.vi.md#13-bluetooth).
 

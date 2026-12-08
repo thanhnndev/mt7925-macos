@@ -1859,6 +1859,7 @@ int itlmt7925::m3Run1()
         stGrpTx = 0;                                         // per-session: log the first few group TX frames again
         stEcho = 0;
         m3Link();                                            // returns only when this level has to be given up (m3stepDown)
+        setProperty("itlmt_pump_passes_per_s", 0ull, 32);  // no link, no pump: do not leave the last rate in ioreg
         return ITL_EIO;
     }
     if (fastActive && lvl >= 1 && m3reachedAssoc) {         // association / handshake failed with HT/VHT: try one level lower
@@ -2123,7 +2124,7 @@ uint32_t itlmt7925::m3RxAmsdu(const uint8_t *b, uint32_t n, uint8_t ai, bool reo
     }
     // The last subframe closes the bundle. With ai == 0 the packet is either a whole A-MSDU or a split subframe whose position the
     // hardware did not say: leave the bundle open, so that further subframes of the same MPDU still join it. The next MPDU or the
-    // 4 ms timer in m3Link() flushes it.
+    // 4 ms timeout in rxDataPoll() flushes it.
     if (reorder && ai == 1) amsduFlush();
     return x.good;
 }
@@ -2629,6 +2630,12 @@ void itlmt7925::m3Link()
     m3linkUp = true;
     m3sleepy = true;
     uint32_t t0 = nowMs(), lastStat = 0, lastActive = t0;
+    // Pump pacing. itlmt_pollbo=0: the original polling delay (IODelay 200 us for 50 ms after any frame, then
+    // IOSleep 1). Otherwise empty passes back off 50 -> 100 -> ... -> 1000 us inside the 50 ms window, and idle sleeps may coalesce.
+    // The RX data ring (1536 slots) holds ~60 ms of frames at 36 MB/s, so a 1 ms cap cannot overflow it.
+    uint32_t pollBo = 1;
+    PE_parse_boot_argn("itlmt_pollbo", &pollBo, sizeof(pollBo));
+    uint32_t backoffUs = 50, passes = 0, passWinMs = t0;
     linkUpMs = t0;
     lastReorderMs = t0;
     m3lost = false;
@@ -2731,12 +2738,6 @@ void itlmt7925::m3Link()
         }
         baService();
         if (ethStalled && now - ethStallMs >= 20) { ethStalled = false; ethTxKick(); }   // no TXFREE came: retry (txSlotAlloc reclaims)
-        if (amsduAsm.active && now - amsduAsm.t >= 4) amsduFlush();      // the last subframe of an A-MSDU never came
-        if (now - lastReorderMs >= 10) {                     // frames waiting behind a hole in a Block Ack window for too long
-            lastReorderMs = now;
-            for (int t = 0; t < 8; t++)
-                if (rxBa[t].r.active) itl_reorder_tick(&rxBa[t].r, now, reoMs, baDeliverCb, this);
-        }
         ethFlush();
         uint32_t up = (now - t0) / 1000;
         if (fastActive && !watchdogDone && up >= 15) {
@@ -2786,9 +2787,26 @@ void itlmt7925::m3Link()
             wifiLink();
         }
         if (m3stepDown) return;
+        passes++;
+        if (now - passWinMs >= 1000) {                       // passes per second, readable without root (ioreg)
+            setProperty("itlmt_pump_passes_per_s", (unsigned long long)(passes * 1000ull / (now - passWinMs)), 32);
+            passes = 0;
+            passWinMs = now;
+        }
         if (!fastActive) { IOSleep(1); continue; }           // legacy path: exactly as verified (1 ms poll)
-        if (act) { lastActive = now; IODelay(20); }
-        else if (now - lastActive < 50) IODelay(200);       // traffic is bursty (A-MPDUs): keep polling closely for a while
-        else IOSleep(1);
+        if (!pollBo) {
+            if (act) { lastActive = now; IODelay(20); }
+            else if (now - lastActive < 50) IODelay(200);   // traffic is bursty (A-MPDUs): keep polling closely for a while
+            else IOSleep(1);
+        } else if (act) {
+            lastActive = now;
+            backoffUs = 50;
+            IODelay(20);
+        } else if (now - lastActive < 50) {
+            IODelay(backoffUs);                              // 50, 100, 200, 400, 800, 1000 us between empty passes
+            backoffUs = backoffUs >= 500 ? 1000 : backoffUs * 2;
+        } else {
+            IOSleepWithLeeway(1, 1);                         // idle: 1 ms, the timer may coalesce up to 2 ms
+        }
     }
 }

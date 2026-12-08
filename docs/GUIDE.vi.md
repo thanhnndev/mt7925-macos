@@ -68,18 +68,19 @@ không nằm trong kext.
 **Boot-args** (`NVRAM → Add → 7C436110-AB2A-4BBB-A880-FE41995C9F82 → boot-args`, thêm vào sau các tham số bạn đang có):
 
 ```
-itlmt_native=1 itlmt_native_if=1 itlmt_native_dp=1 itlmt_fast=6
+itlmt_native=1 itlmt_native_if=1 itlmt_native_dp=1 itlmt_fast=6 itlmt_m1=0
 ```
 
 Hoặc dùng công cụ trong repo (tự tạo backup `config.plist.pre-native`):
 
 ```bash
 C=/Volumes/EFI/EFI/OC/config.plist
-python3 tools/occonfig.py -c $C args add --tag pre-native -- itlmt_native=1 itlmt_native_if=1 itlmt_native_dp=1 itlmt_fast=6
+python3 tools/occonfig.py -c $C args add --tag pre-native -- itlmt_native=1 itlmt_native_if=1 itlmt_native_dp=1 itlmt_fast=6 itlmt_m1=0
 python3 tools/occonfig.py -c $C check
 ```
 
-Nếu trước đó bạn dùng legacy, bỏ `itlmt_m1/m2/m3`. **Không** thêm `itlmt_amsdu=1`. Nếu boot-args đang nằm trong NVRAM
+Nếu trước đó bạn dùng legacy, bỏ `itlmt_m2` và `itlmt_m3`. Đặt `itlmt_m1=0` để khởi động firmware ngay.
+Các bản đã phát hành như `v2.0-beta.1` cần tham số này cả trong chế độ native. Giữ A-MSDU ở mặc định. Nếu boot-args đang nằm trong NVRAM
 (`nvram boot-args` có in ra), NVRAM sẽ thắng `config.plist`: hãy reset NVRAM ở màn hình OpenCore.
 
 **Khởi động lại**, mở menu Wi-Fi, chọn mạng và nhập mật khẩu.
@@ -92,7 +93,7 @@ Mạng kết nối được: WPA2-Personal (gồm mạng WPA2/WPA3 hỗn hợp, 
 Dùng khi native không chạy trên máy bạn (Sequoia), hoặc để có mạng trong lúc cài macOS. Card hiện là **Ethernet**, không có menu
 Wi-Fi. Driver tự kết nối sau khi boot, dùng tối đa 4 mạng lưu **dạng chữ thường (không mã hoá)** trong `Info.plist` của kext.
 
-**Boot-args:** `itlmt_m2=1 itlmt_m3=1 itlmt_fast=6`.
+**Boot-args:** `itlmt_m1=0 itlmt_m2=1 itlmt_m3=1 itlmt_fast=6`.
 
 **Nhét mạng vào kext.** Trên macOS:
 
@@ -164,7 +165,7 @@ phòng. Cách port sang build mới: [IO80211-ABI.md](IO80211-ABI.md) và mục 
 ```bash
 C=/Volumes/EFI/EFI/OC/config.plist
 python3 tools/occonfig.py -c $C args del --tag pre-legacy -- itlmt_native=1 itlmt_native_if=1 itlmt_native_dp=1
-python3 tools/occonfig.py -c $C args add --tag pre-legacy2 -- itlmt_m2=1 itlmt_m3=1 itlmt_fast=6
+python3 tools/occonfig.py -c $C args add --tag pre-legacy2 -- itlmt_m1=0 itlmt_m2=1 itlmt_m3=1 itlmt_fast=6
 python3 tools/occonfig.py -c $C check
 ```
 
