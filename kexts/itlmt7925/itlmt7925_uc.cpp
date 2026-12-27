@@ -480,12 +480,11 @@ static uint8_t secFromIes(const uint8_t *ie, const uint8_t *end, uint16_t cap)
     return (cap & 0x10) ? ITL_SEC_WEP : ITL_SEC_OPEN;
 }
 
-void itlmt7925::apSeen(const uint8_t *p, uint32_t len, uint32_t off, const char *ssid, uint8_t ch)
+void itlmt7925::apSeen(const uint8_t *p, uint32_t len, uint32_t off, const char *ssid, uint8_t ch, int8_t rssi)
 {
     const uint8_t *f = p + off;
     const uint8_t *bssid = f + 16;
     uint32_t now = nowMs();
-    int8_t rssi = rxRssi(p, len, off);
     if (m3linkUp && !memcmp(bssid, tgtBssid, 6)) {
         tgtLastBcnMs = now ? now : 1;
         tgtBcnCount++;

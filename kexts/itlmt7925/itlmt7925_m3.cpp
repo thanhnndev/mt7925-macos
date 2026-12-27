@@ -60,13 +60,25 @@ void itlmt7925::m3Publish(const char *stage)
     if ((sl >= 4 && !strcmp(stage + sl - 4, "fail")) || !strcmp(stage, "nocred")) evLog("connect failed: %s (lvl %u)", stage, lvl);
 }
 
-// Called by rxParseFrame for every beacon / probe response. `frame` points at the 802.11 header.
-void itlmt7925::m3Capture(const uint8_t *frame, uint32_t len, const char *ssid, uint8_t ch)
+// Score an AP candidate (higher is better): prefer 5 GHz (+15 dB bonus) while always picking the strongest RSSI within a band.
+static inline int m3ApScore(uint8_t ch, int8_t rssi)
 {
-    if (!m3On || !m3ssid[0] || len < 36 || strcmp(ssid, m3ssid) != 0) return;
-    // prefer 5 GHz; otherwise keep the first one seen
-    if (tgtFound && !(ch > 14 && tgtCh <= 14)) return;
+    return (rssi < 0 ? (int)rssi : -100) + (ch > 14 ? 15 : 0);
+}
+
+// Called by rxParseFrame for every beacon / probe response. `frame` points at the 802.11 header.
+void itlmt7925::m3Capture(const uint8_t *frame, uint32_t len, const char *ssid, uint8_t ch, int8_t rssi)
+{
+    if (!m3On || !m3Capturing || m3linkUp || !m3ssid[0] || len < 36 || strcmp(ssid, m3ssid) != 0) return;
+    if (tgtFound) {
+        if (memcmp(tgtBssid, frame + 16, 6) == 0) {
+            if (rssi < 0 && (!tgtCapRssi || rssi > tgtCapRssi)) tgtCapRssi = rssi;
+            return;
+        }
+        if (m3ApScore(ch, rssi) <= m3ApScore(tgtCh, tgtCapRssi)) return;
+    }
     tgtFound = true;
+    tgtCapRssi = rssi < 0 ? rssi : 0;
     memcpy(tgtBssid, frame + 16, 6);
     tgtCh = ch;
     tgtBcnInt = (uint16_t)(frame[32] | (frame[33] << 8));
@@ -1770,10 +1782,42 @@ int itlmt7925::m3Run1()
             int i = order[k];
             strlcpy(m3ssid, nets[i].ssid, sizeof(m3ssid));
             tgtFound = false;
+            tgtCapRssi = 0;
+            m3Capturing = true;
             m3log("scan #%d for net%d (directed)", attempt, i + 1);
             m2Scan(m3ssid);
             for (int w = 0; w < 5 && !tgtFound; w++) { rxDataPoll(); IOSleep(100); }
+            m3Capturing = false;
             if (tgtFound) sel = i;
+        }
+    }
+    if (sel >= 0) {
+        // If a fresh entry in aps[] for the same SSID is noticeably stronger (e.g. missed the directed dwell), promote it.
+        const uint32_t now = nowMs();
+        int bestScore = m3ApScore(tgtCh, tgtCapRssi);
+        int bestIdx = -1;
+        for (int j = 0; j < nAps; j++) {
+            const itl_ap &a = aps[j];
+            if (strcmp(a.ssid, nets[sel].ssid) != 0 || !a.ieLen || a.rssi >= 0) continue;
+            if (now - a.seenMs > 15000) continue;
+            if ((a.cap & 0x10) != (tgtCap & 0x10)) continue;
+            if (!memcmp(a.bssid, tgtBssid, 6)) continue;
+            int sc = m3ApScore(a.ch, a.rssi);
+            if (sc > bestScore + 6) {
+                bestScore = sc;
+                bestIdx = j;
+            }
+        }
+        if (bestIdx >= 0) {
+            const itl_ap &a = aps[bestIdx];
+            memcpy(tgtBssid, a.bssid, 6);
+            tgtCh = a.ch;
+            tgtCap = a.cap;
+            tgtBcnInt = a.bcnInt;
+            tgtIeLen = a.ieLen < sizeof(tgtIe) ? a.ieLen : (uint32_t)sizeof(tgtIe);
+            memcpy(tgtIe, a.ie, tgtIeLen);
+            tgtCapRssi = a.rssi;
+            m3log("promoted stronger cached AP %02x:%02x:%02x ch=%u rssi=%d", tgtBssid[3], tgtBssid[4], tgtBssid[5], tgtCh, tgtCapRssi);
         }
     }
     m3Publish("scan");
@@ -1782,8 +1826,8 @@ int itlmt7925::m3Run1()
     strlcpy(m3psk, nets[sel].psk, sizeof(m3psk));
     // candNets stays: the fall-back ladder in m3Run() calls this again for the next level; m3Supervise() wipes it afterwards
     m3log("selected net%d ssid len=%u", sel + 1, (unsigned)strlen(m3ssid));
-    m3log("target %02x:%02x:%02x:%02x:%02x:%02x ch=%u cap=%04x bi=%u ies=%u", tgtBssid[0], tgtBssid[1], tgtBssid[2],
-          tgtBssid[3], tgtBssid[4], tgtBssid[5], tgtCh, tgtCap, tgtBcnInt, tgtIeLen);
+    m3log("target %02x:%02x:%02x:%02x:%02x:%02x ch=%u rssi=%d cap=%04x bi=%u ies=%u", tgtBssid[0], tgtBssid[1], tgtBssid[2],
+          tgtBssid[3], tgtBssid[4], tgtBssid[5], tgtCh, tgtCapRssi, tgtCap, tgtBcnInt, tgtIeLen);
 
     // A level given up on 2.4 GHz says nothing about 5 GHz (and the other way round): another band starts from the top again.
     if (m3fast && capBand && capBand != (tgtCh <= 14 ? 1 : 2)) {
@@ -1859,6 +1903,7 @@ int itlmt7925::m3Run1()
         stGrpTx = 0;                                         // per-session: log the first few group TX frames again
         stEcho = 0;
         m3Link();                                            // returns only when this level has to be given up (m3stepDown)
+        setProperty("itlmt_pump_passes_per_s", 0ull, 32);  // no link, no pump: do not leave the last rate in ioreg
         return ITL_EIO;
     }
     if (fastActive && lvl >= 1 && m3reachedAssoc) {         // association / handshake failed with HT/VHT: try one level lower
@@ -2123,7 +2168,7 @@ uint32_t itlmt7925::m3RxAmsdu(const uint8_t *b, uint32_t n, uint8_t ai, bool reo
     }
     // The last subframe closes the bundle. With ai == 0 the packet is either a whole A-MSDU or a split subframe whose position the
     // hardware did not say: leave the bundle open, so that further subframes of the same MPDU still join it. The next MPDU or the
-    // 4 ms timer in m3Link() flushes it.
+    // 4 ms timeout in rxDataPoll() flushes it.
     if (reorder && ai == 1) amsduFlush();
     return x.good;
 }
@@ -2629,12 +2674,18 @@ void itlmt7925::m3Link()
     m3linkUp = true;
     m3sleepy = true;
     uint32_t t0 = nowMs(), lastStat = 0, lastActive = t0;
+    // Pump pacing. itlmt_pollbo=0: the original polling delay (IODelay 200 us for 50 ms after any frame, then
+    // IOSleep 1). Otherwise empty passes back off 50 -> 100 -> ... -> 1000 us inside the 50 ms window, and idle sleeps may coalesce.
+    // The RX data ring (1536 slots) holds ~60 ms of frames at 36 MB/s, so a 1 ms cap cannot overflow it.
+    uint32_t pollBo = 1;
+    PE_parse_boot_argn("itlmt_pollbo", &pollBo, sizeof(pollBo));
+    uint32_t backoffUs = 50, passes = 0, passWinMs = t0;
     linkUpMs = t0;
     lastReorderMs = t0;
     m3lost = false;
     tgtLastBcnMs = 0;                                        // beacon watch is armed by the first beacon of this link
     lastRxDataMs = t0;
-    tgtRssi = 0;
+    tgtRssi = tgtCapRssi;
     wifiState("connected", "");
     wifiLink();
     if (njState == ITL_NATIVE_CONNECTING) njState = ITL_NATIVE_UP;   // the join the Family asked for (before its link callback)
@@ -2731,12 +2782,6 @@ void itlmt7925::m3Link()
         }
         baService();
         if (ethStalled && now - ethStallMs >= 20) { ethStalled = false; ethTxKick(); }   // no TXFREE came: retry (txSlotAlloc reclaims)
-        if (amsduAsm.active && now - amsduAsm.t >= 4) amsduFlush();      // the last subframe of an A-MSDU never came
-        if (now - lastReorderMs >= 10) {                     // frames waiting behind a hole in a Block Ack window for too long
-            lastReorderMs = now;
-            for (int t = 0; t < 8; t++)
-                if (rxBa[t].r.active) itl_reorder_tick(&rxBa[t].r, now, reoMs, baDeliverCb, this);
-        }
         ethFlush();
         uint32_t up = (now - t0) / 1000;
         if (fastActive && !watchdogDone && up >= 15) {
@@ -2786,9 +2831,26 @@ void itlmt7925::m3Link()
             wifiLink();
         }
         if (m3stepDown) return;
+        passes++;
+        if (now - passWinMs >= 1000) {                       // passes per second, readable without root (ioreg)
+            setProperty("itlmt_pump_passes_per_s", (unsigned long long)(passes * 1000ull / (now - passWinMs)), 32);
+            passes = 0;
+            passWinMs = now;
+        }
         if (!fastActive) { IOSleep(1); continue; }           // legacy path: exactly as verified (1 ms poll)
-        if (act) { lastActive = now; IODelay(20); }
-        else if (now - lastActive < 50) IODelay(200);       // traffic is bursty (A-MPDUs): keep polling closely for a while
-        else IOSleep(1);
+        if (!pollBo) {
+            if (act) { lastActive = now; IODelay(20); }
+            else if (now - lastActive < 50) IODelay(200);   // traffic is bursty (A-MPDUs): keep polling closely for a while
+            else IOSleep(1);
+        } else if (act) {
+            lastActive = now;
+            backoffUs = 50;
+            IODelay(20);
+        } else if (now - lastActive < 50) {
+            IODelay(backoffUs);                              // 50, 100, 200, 400, 800, 1000 us between empty passes
+            backoffUs = backoffUs >= 500 ? 1000 : backoffUs * 2;
+        } else {
+            IOSleepWithLeeway(1, 1);                         // idle: 1 ms, the timer may coalesce up to 2 ms
+        }
     }
 }

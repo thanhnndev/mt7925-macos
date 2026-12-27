@@ -75,19 +75,19 @@ macOS keychain, not in the kext.
 **Boot-args** (`NVRAM → Add → 7C436110-AB2A-4BBB-A880-FE41995C9F82 → boot-args`, appended to what you already have):
 
 ```
-itlmt_native=1 itlmt_native_if=1 itlmt_native_dp=1 itlmt_fast=6
+itlmt_native=1 itlmt_native_if=1 itlmt_native_dp=1 itlmt_fast=6 itlmt_m1=0
 ```
 
 With the helper in this repo (it writes a backup `config.plist.pre-native` next to the config):
 
 ```bash
 C=/Volumes/EFI/EFI/OC/config.plist
-python3 tools/occonfig.py -c $C args add --tag pre-native -- itlmt_native=1 itlmt_native_if=1 itlmt_native_dp=1 itlmt_fast=6
+python3 tools/occonfig.py -c $C args add --tag pre-native -- itlmt_native=1 itlmt_native_if=1 itlmt_native_dp=1 itlmt_fast=6 itlmt_m1=0
 python3 tools/occonfig.py -c $C check
 ```
 
-If you used legacy mode before, remove `itlmt_m1`, `itlmt_m2` and `itlmt_m3`: those are legacy mode's built-in join. Do
-**not** add `itlmt_amsdu=1` (see [§8](#8-troubleshooting)).
+If you used legacy mode before, remove `itlmt_m2` and `itlmt_m3`. Set `itlmt_m1=0` to start firmware with no extra delay.
+Released builds including `v2.0-beta.1` require this argument even in native mode. Keep A-MSDU at its default (see [§8](#8-troubleshooting)).
 
 If your boot-args also live in NVRAM (`nvram boot-args` prints them), NVRAM wins over `config.plist`. Reset NVRAM from the
 OpenCore picker, or set `NVRAM → Delete` for `boot-args`.
@@ -105,7 +105,7 @@ The card shows up as **Ethernet**: there is no Wi-Fi menu. The driver joins by i
 text** in the kext's `Info.plist`, up to 4 networks in priority order. Do not install `itlmt7925Native.kext`, or leave it
 installed without `itlmt_native=1` (it then does nothing).
 
-**Boot-args:** `itlmt_m2=1 itlmt_m3=1 itlmt_fast=6`.
+**Boot-args:** `itlmt_m1=0 itlmt_m2=1 itlmt_m3=1 itlmt_fast=6`.
 
 **Inject your network.** On macOS:
 
@@ -186,7 +186,7 @@ slots), see [IO80211-ABI.md](IO80211-ABI.md) and the "Tahoe (25G241) first load"
 ```bash
 C=/Volumes/EFI/EFI/OC/config.plist
 python3 tools/occonfig.py -c $C args del --tag pre-legacy -- itlmt_native=1 itlmt_native_if=1 itlmt_native_dp=1
-python3 tools/occonfig.py -c $C args add --tag pre-legacy2 -- itlmt_m2=1 itlmt_m3=1 itlmt_fast=6
+python3 tools/occonfig.py -c $C args add --tag pre-legacy2 -- itlmt_m1=0 itlmt_m2=1 itlmt_m3=1 itlmt_fast=6
 python3 tools/occonfig.py -c $C check
 ```
 

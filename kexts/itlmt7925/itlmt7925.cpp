@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: BSD-3-Clause-Clear
 // Copyright (c) 2026 thanhnndev and contributors
 // Portions derived from the Linux mt76 driver, Copyright (C) 2020, 2023 MediaTek Inc. (BSD-3-Clause-Clear)
-// itlmt7925 - PCI probe: map BAR0, take driver ownership from the firmware, read the chip id, then (boot-arg itlmt_m1)
-// start the firmware / scan / connect worker implemented in itlmt7925_m1.cpp, _m2.cpp and _m3.cpp.
+// itlmt7925 - PCI probe: map BAR0, take driver ownership from the firmware and read the chip ID.
+// Native datapath or the itlmt_m1 boot-arg starts the firmware, scan and connect worker.
 #include "itlmt7925.hpp"
 #include "mt7925_regs.h"
 
@@ -229,8 +229,9 @@ bool itlmt7925::start(IOService *provider)
 
     holdLog();
 
-    // M1 only runs when asked for: boot-arg itlmt_m1=<seconds to wait before touching DMA/firmware>
-    runM1 = PE_parse_boot_argn("itlmt_m1", &m1, sizeof(m1)) && !m1Started;
+    // Native datapath needs the firmware even when no startup delay is supplied.
+    // Keep the explicit M1 opt-in for legacy/probe-only boots.
+    runM1 = (nativeMode || PE_parse_boot_argn("itlmt_m1", &m1, sizeof(m1))) && !m1Started;
     // Native mode: the Wi-Fi interface takes its station address from this service when it matches, and the address the radio
     // uses on air is the firmware's, read by M2. Publishing the service before that would give the interface a different
     // address from the one in the 802.11 headers (DHCP / ARP replies are then addressed to a station the AP never heard of).

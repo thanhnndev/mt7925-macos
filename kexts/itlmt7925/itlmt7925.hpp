@@ -148,7 +148,7 @@ private:
     void m3log(const char *fmt, ...);
     void m3Publish(const char *stage);
     int  m3Run();
-    void m3Capture(const uint8_t *frame, uint32_t len, const char *ssid, uint8_t ch);
+    void m3Capture(const uint8_t *frame, uint32_t len, const char *ssid, uint8_t ch, int8_t rssi);
     int  m3Cmd(uint8_t cid, const void *payload, size_t plen, const char *name, bool noWait = false);
     int  m3HwPrep();
     void ctlPoll();                          // link loop: take run-time control requests (setProperties)
@@ -549,7 +549,9 @@ private:
     void m3TxFree(const uint8_t *p, uint32_t len);
     void ethDeliver(const uint8_t *frame, uint32_t len);
     // target AP, captured from a beacon / probe response during the scan
+    bool m3Capturing = false;
     bool tgtFound = false;
+    int8_t tgtCapRssi = 0;                   // best RSSI captured for tgtBssid during the active scan (0 = unknown)
     uint8_t tgtBssid[6] = {0};
     uint8_t tgtCh = 0;
     uint16_t tgtCap = 0, tgtBcnInt = 0;
@@ -589,7 +591,7 @@ private:
     void wifiLink();                         // ssid / channel / rssi / rate of the current link
     void wifiNets();                         // wifi-networks from aps[]
     void wifiScan();                         // wildcard scan, then wifiNets()
-    void apSeen(const uint8_t *p, uint32_t len, uint32_t off, const char *ssid, uint8_t ch);   // beacon / probe response
+    void apSeen(const uint8_t *p, uint32_t len, uint32_t off, const char *ssid, uint8_t ch, int8_t rssi);   // beacon / probe response
     int8_t rxRssi(const uint8_t *p, uint32_t len, uint32_t hdrOff);
     char wstate[16] = {0};
     uint32_t scanGen = 0;

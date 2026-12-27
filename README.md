@@ -58,7 +58,7 @@ Upload is slower than download. A-MSDU receive is off on purpose. Full list and 
    and unzip `itlmt7925.kext` and `itlmt7925Native.kext`.
 2. Copy both to `EFI/OC/Kexts` and add them to `Kernel → Add` in this order: **`itlmt7925.kext` first, then `itlmt7925Native.kext`**.
    Remove any other Wi-Fi kext for this card.
-3. Add the boot-args `itlmt_native=1 itlmt_native_if=1 itlmt_native_dp=1 itlmt_fast=6`.
+3. Add the boot-args `itlmt_native=1 itlmt_native_if=1 itlmt_native_dp=1 itlmt_fast=6 itlmt_m1=0`.
 4. Reboot, then join your network from the Wi-Fi menu.
 5. Bluetooth (optional): add `MtkBtFw.kext`, `BlueToolFixup.kext` and `BtLeDlFix.kext`, see [GUIDE §13](docs/GUIDE.md#13-bluetooth).
 
